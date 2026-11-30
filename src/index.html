@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>AstraX Browser</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+    body { display: flex; flex-direction: column; height: 100vh; background: #0e1117; color: #e6edf3; overflow: hidden; }
+    .tab-bar { display: flex; align-items: center; background: #161b22; padding: 6px 8px 0; gap: 4px; border-bottom: 1px solid #30363d; }
+    .tab { display: flex; align-items: center; gap: 8px; background: #0e1117; color: #8b949e; padding: 7px 12px; border-radius: 8px 8px 0 0; cursor: pointer; max-width: 210px; font-size: 13px; border: 1px solid transparent; }
+    .tab.active { background: #1f242c; color: #f0f6fc; border-color: #30363d; border-bottom-color: #1f242c; }
+    .tab-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .tab-close { background: none; border: none; color: inherit; cursor: pointer; font-size: 14px; padding: 0 2px; }
+    .new-tab-btn { background: #21262d; color: #e6edf3; border: none; border-radius: 6px; width: 26px; height: 26px; cursor: pointer; margin-bottom: 4px; }
+    .nav-bar { display: flex; align-items: center; gap: 8px; padding: 8px 10px; background: #1f242c; border-bottom: 1px solid #30363d; }
+    .nav-btn { background: #2d333b; color: #e6edf3; border: 1px solid #444c56; border-radius: 6px; padding: 6px 10px; cursor: pointer; font-size: 13px; }
+    .nav-btn:hover { background: #373e47; }
+    .url-input { flex: 1; background: #0e1117; color: #f0f6fc; border: 1px solid #30363d; border-radius: 6px; padding: 7px 12px; font-size: 14px; outline: none; }
+    .url-input:focus { border-color: #ff6b35; }
+    .badge { font-size: 12px; color: #58a6ff; padding: 0 4px; }
+    .content-wrap { flex: 1; position: relative; }
+    webview { position: absolute; inset: 0; width: 100%; height: 100%; display: none; }
+    webview.active { display: flex; }
+    .panel { position: fixed; top: 86px; right: 12px; width: 320px; max-height: 70vh; overflow-y: auto; background: #161b22; border: 1px solid #30363d; border-radius: 8px; padding: 12px; display: none; z-index: 20; box-shadow: 0 10px 30px rgba(0,0,0,0.5); }
+    .panel.open { display: block; }
+    .panel h3 { font-size: 14px; margin-bottom: 10px; }
+    .item { font-size: 12px; padding: 8px; border-radius: 6px; background: #0e1117; margin-bottom: 8px; border: 1px solid #21262d; }
+  </style>
+</head>
+<body>
+  <div class="tab-bar" id="tabBar">
+    <button class="new-tab-btn" id="newTabBtn" title="New Tab">+</button>
+  </div>
+
+  <div class="nav-bar">
+    <button class="nav-btn" id="backBtn">←</button>
+    <button class="nav-btn" id="forwardBtn">→</button>
+    <button class="nav-btn" id="reloadBtn">↻</button>
+    <input class="url-input" id="urlInput" type="text" placeholder="Search or enter URL (e.g. https://example.com)" />
+    <span class="badge" id="shieldBadge">Shield: ON</span>
+    <button class="nav-btn" id="downloadsBtn">Downloads</button>
+    <button class="nav-btn" id="extensionsBtn">Extensions</button>
+  </div>
+
+  <div class="content-wrap" id="viewsWrap"></div>
+
+  <div class="panel" id="downloadsPanel">
+    <h3>Downloads</h3>
+    <div id="downloadsList"><div class="item">No downloads yet.</div></div>
+  </div>
+
+  <div class="panel" id="extensionsPanel">
+    <h3>Extensions (Unpacked)</h3>
+    <button class="nav-btn" id="loadExtBtn" style="width:100%; margin-bottom:10px;">+ Load Unpacked Extension</button>
+    <div id="extensionsList"></div>
+  </div>
+
+  <script>
+    const tabBar = document.getElementById('tabBar');
+    const newTabBtn = document.getElementById('newTabBtn');
+    const viewsWrap = document.getElementById('viewsWrap');
+    const urlInput = document.getElementById('urlInput');
+    const downloadsPanel = document.getElementById('downloadsPanel');
+    const extensionsPanel = document.getElementById('extensionsPanel');
+
+    let tabs = [];
+    let activeTabId = null;
+    let tabCounter = 0;
+
+    function normalizeUrl(input) {
+      const trimmed = input.trim();
+      if (!trimmed) return 'https://duckduckgo.com';
+      if (/^https?:\/\//i.test(trimmed)) return trimmed;
+      if (trimmed.includes('.') && !trimmed.includes(' ')) return `https://${trimmed}`;
+      return `https://duckduckgo.com/?q=${encodeURIComponent(trimmed)}`;
+    }
+
+    function createTab(initialUrl = 'https://duckduckgo.com') {
+      const id = ++tabCounter;
+
+      const tabEl = document.createElement('div');
+      tabEl.className = 'tab';
+      tabEl.dataset.id = id;
+      tabEl.innerHTML = `<span class="tab-title">New Tab</span><button class="tab-close">×</button>`;
+
+      const wv = document.createElement('webview');
+      wv.src = initialUrl;
+      wv.dataset.id = id;
+
+      wv.addEventListener('page-title-updated', (e) => {
+        tabEl.querySelector('.tab-title').textContent = e.title || 'Tab';
+      });
+
+      wv.addEventListener('did-navigate', (e) => {
+        if (activeTabId === id) urlInput.value = e.url;
+      });
+
+      wv.addEventListener('did-navigate-in-page', (e) => {
+        if (activeTabId === id && e.isMainFrame) urlInput.value = e.url;
+      });
+
+      tabEl.addEventListener('click', (e) => {
+        if (e.target.classList.contains('tab-close')) {
+          closeTab(id);
+        } else {
+          activateTab(id);
+        }
+      });
+
+      tabBar.insertBefore(tabEl, newTabBtn);
+      viewsWrap.appendChild(wv);
+
+      tabs.push({ id, tabEl, wv });
+      activateTab(id);
+    }
+
+    function activateTab(id) {
+      activeTabId = id;
+      tabs.forEach((t) => {
+        const isActive = t.id === id;
+        t.tabEl.classList.toggle('active', isActive);
+        t.wv.classList.toggle('active', isActive);
+        if (isActive) {
+          urlInput.value = t.wv.getURL() || '';
+        }
+      });
+    }
+
+    function closeTab(id) {
+      const idx = tabs.findIndex((t) => t.id === id);
+      if (idx === -1) return;
+      const [removed] = tabs.splice(idx, 1);
+      removed.tabEl.remove();
+      removed.wv.remove();
+
+      if (tabs.length === 0) {
+        createTab('https://duckduckgo.com');
+      } else if (activeTabId === id) {
+        const next = tabs[Math.max(0, idx - 1)];
+        activateTab(next.id);
+      }
+    }
+
+    function getActiveWebview() {
+      return tabs.find((t) => t.id === activeTabId)?.wv;
+    }
+
+    urlInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        const wv = getActiveWebview();
+        if (wv) wv.loadURL(normalizeUrl(urlInput.value));
+      }
+    });
+
+    document.getElementById('backBtn').addEventListener('click', () => {
+      const wv = getActiveWebview();
+      if (wv && wv.canGoBack()) wv.goBack();
+    });
+
+    document.getElementById('forwardBtn').addEventListener('click', () => {
+      const wv = getActiveWebview();
+      if (wv && wv.canGoForward()) wv.goForward();
+    });
+
+    document.getElementById('reloadBtn').addEventListener('click', () => {
+      const wv = getActiveWebview();
+      if (wv) wv.reload();
+    });
+
+    newTabBtn.addEventListener('click', () => createTab('https://duckduckgo.com'));
+
+    document.getElementById('downloadsBtn').addEventListener('click', () => {
+      extensionsPanel.classList.remove('open');
+      downloadsPanel.classList.toggle('open');
+    });
+
+    document.getElementById('extensionsBtn').addEventListener('click', async () => {
+      downloadsPanel.classList.remove('open');
+      extensionsPanel.classList.toggle('open');
+      await refreshExtensions();
+    });
+
+    async function refreshExtensions() {
+      const listEl = document.getElementById('extensionsList');
+      const exts = await window.astraxAPI.getExtensions();
+      if (!exts.length) {
+        listEl.innerHTML = '<div class="item">No unpacked extensions loaded.</div>';
+        return;
+      }
+      listEl.innerHTML = exts
+        .map((e) => `<div class="item"><strong>${e.name}</strong><br/>v${e.version}</div>`)
+        .join('');
+    }
+
+    document.getElementById('loadExtBtn').addEventListener('click', async () => {
+      const res = await window.astraxAPI.loadExtension();
+      if (!res.ok) {
+        alert(res.message);
+      } else {
+        await refreshExtensions();
+      }
+    });
+
+    const downloadsList = document.getElementById('downloadsList');
+    const downloadRows = new Map();
+
+    function upsertDownloadRow(key, text) {
+      if (downloadsList.textContent.includes('No downloads yet.')) {
+        downloadsList.innerHTML = '';
+      }
+      let el = downloadRows.get(key);
+      if (!el) {
+        el = document.createElement('div');
+        el.className = 'item';
+        downloadsList.prepend(el);
+        downloadRows.set(key, el);
+      }
+      el.textContent = text;
+    }
+
+    window.astraxAPI.onDownloadStarted(({ fileName }) => {
+      upsertDownloadRow(fileName, `${fileName} — Starting...`);
+    });
+
+    window.astraxAPI.onDownloadProgress(({ fileName, receivedBytes, totalBytes }) => {
+      const pct = totalBytes > 0 ? Math.round((receivedBytes / totalBytes) * 100) : 0;
+      upsertDownloadRow(fileName, `${fileName} — ${pct}%`);
+    });
+
+    window.astraxAPI.onDownloadDone(({ fileName, state, savePath }) => {
+      upsertDownloadRow(fileName, `${fileName} — ${state} (${savePath || 'saved'})`);
+    });
+
+    createTab('https://duckduckgo.com');
+  </script>
+</body>
+</html>
