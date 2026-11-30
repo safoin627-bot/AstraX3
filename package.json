@@ -1,0 +1,26 @@
+{
+  "name": "astrax-browser",
+  "productName": "AstraX",
+  "version": "1.0.0",
+  "description": "Lightweight Brave-inspired browser built for low-end PCs",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win --publish never"
+  },
+  "build": {
+    "appId": "com.astrax.browser",
+    "productName": "AstraX",
+    "win": {
+      "target": ["nsis"]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    }
+  },
+  "devDependencies": {
+    "electron": "^35.0.0",
+    "electron-builder": "^26.0.0"
+  }
+}
